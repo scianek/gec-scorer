@@ -34,7 +34,13 @@ class ScoreResult:
         metrics = self.as_dict()
         if key in metrics:
             return metrics[key]
-        if key in ("f_beta", "f1"):
+        if key in (
+            "f_beta",
+            "f_score",
+            "f1",
+            f"f_{self.beta}",
+            f"f{self.beta}",
+        ):
             return self.f_beta
         raise KeyError(key)
 
