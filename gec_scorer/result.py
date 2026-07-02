@@ -31,12 +31,7 @@ class ScoreResult:
         }
 
     def __getitem__(self, key: str) -> float:
-        metrics = self.as_dict()
-        if key in metrics:
-            return metrics[key]
-        if key in ("f_beta", "f1"):
-            return self.f_beta
-        raise KeyError(key)
+        return self.as_dict()[key]
 
     def __iter__(self) -> Iterator[float]:
         yield self.precision
