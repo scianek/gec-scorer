@@ -1,7 +1,7 @@
 """Readers for M2 gold files and sentence-per-line system output.
 
-`parse_m2` follows `load_annotation()` in the NUS M2 scorer's
-`scripts/m2scorer.py` (GPL-3.0-or-later). See THIRD_PARTY_NOTICES.md.
+`parse_m2` follows `load_annotation()` in the NUS M2 scorer's `scripts/m2scorer.py`
+(GPL-3.0-or-later). Modified in 2026. See THIRD_PARTY_NOTICES.md.
 """
 
 from __future__ import annotations

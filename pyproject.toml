@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "M2 and ERRANT evaluation for grammatical error correction"
 readme = "README.md"
 license = "GPL-3.0-or-later"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.10"
 authors = [{ name = "Mateusz Ścianek", email = "scianek@protonmail.com" }]
 keywords = [

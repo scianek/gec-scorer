@@ -126,7 +126,7 @@ def count_edits(
 ) -> Counts:
     """Return the TP/FP/FN counts behind a score."""
     if metric not in METRICS:
-        raise ValueError(f"Unknown metric {metric!r}; choose from {', '.join(METRICS)}")
+        raise ValueError(f"Unknown metric {metric!r}. Choose from {', '.join(METRICS)}")
 
     hyp_sentences, sources, gold_edits = _prepare(hypotheses, m2)
 
@@ -215,4 +215,4 @@ def score(
         return score_m2(hypotheses, m2, **_metric_kwargs("m2", kwargs))
     if metric == "errant":
         return score_errant(hypotheses, m2, **_metric_kwargs("errant", kwargs))
-    raise ValueError(f"Unknown metric {metric!r}; choose from {', '.join(METRICS)}")
+    raise ValueError(f"Unknown metric {metric!r}. Choose from {', '.join(METRICS)}")

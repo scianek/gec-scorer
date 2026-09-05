@@ -1,7 +1,7 @@
 """Pure-Python implementation of the NUS MaxMatch (M2) scorer.
 
 The scorer builds an edit lattice from the Levenshtein alignment of a source
-sentence and a system hypothesis, adds transitive arcs, and finds the edit
+sentence and a system hypothesis, adds transitive arcs and finds the edit
 sequence that maximizes agreement with the gold edits. When a sentence has
 several annotators, each annotation set is scored and the one giving the best
 cumulative F-beta is kept.
@@ -12,7 +12,7 @@ keeping the official counts bit-for-bit identical.
 Adapted from the NUS M2 scorer (https://github.com/nusnlp/m2scorer), mainly
 `scripts/levenshtein.py`: the lattice, the transitive arcs, the edge
 weighting and the match search follow it function for function. That scorer is
-GPL-3.0-or-later. See THIRD_PARTY_NOTICES.md.
+GPL-3.0-or-later. Modified in 2026. See THIRD_PARTY_NOTICES.md.
 """
 
 from __future__ import annotations
