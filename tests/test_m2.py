@@ -126,6 +126,30 @@ A -1 -1|||noop|||-NONE-|||REQUIRED|||-NONE-|||0
     assert lenient.f_beta == 1.0
 
 
+def test_ignore_whitespace_casing_skips_gold_casing_edits():
+    m2 = """\
+S the cat
+A 0 1|||R:CASE|||The|||REQUIRED|||-NONE-|||0
+"""
+    counts = count_edits(["The cat"], m2, ignore_whitespace_casing=True)
+    assert (counts.tp, counts.fp, counts.fn) == (0, 0, 0)
+
+    result = score_m2(["The cat"], m2, ignore_whitespace_casing=True)
+    assert (result.precision, result.recall, result.f_beta) == (1.0, 1.0, 1.0)
+
+
+def test_ignore_whitespace_casing_does_not_penalise_unfixed_casing():
+    m2 = """\
+S the cat
+A 0 1|||R:CASE|||The|||REQUIRED|||-NONE-|||0
+A 1 2|||R:NOUN|||dog|||REQUIRED|||-NONE-|||0
+"""
+    counts = count_edits(["the dog"], m2, ignore_whitespace_casing=True)
+    assert (counts.tp, counts.fp, counts.fn) == (1, 0, 0)
+
+    assert count_edits(["the dog"], m2).fn == 1
+
+
 def test_in_memory_inputs():
     m2 = """\
 S He go to school .

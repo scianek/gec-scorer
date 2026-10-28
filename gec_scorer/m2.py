@@ -574,6 +574,15 @@ def evaluate(
 
         for annotation in edit_sets.values():
             gold = [edit for edit in annotation if not _is_noop(edit)]
+            if ignore_whitespace_casing:
+                gold = [
+                    edit
+                    for edit in gold
+                    if not any(
+                        _equals_ignore_whitespace_casing(edit[2], correction)
+                        for correction in edit[3]
+                    )
+                ]
             weights = _set_weights(edges, distances, edits, gold)
             sequence = _best_edit_sequence(vertices, edges, weights, edits)
             if ignore_whitespace_casing:
