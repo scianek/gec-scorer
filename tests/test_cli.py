@@ -23,6 +23,21 @@ def test_errant_cli_prints_table(simple_m2: Path, simple_hypotheses: Path, capsy
     assert "F_0.5" in output
 
 
+def test_errant_cli_accepts_batch_size(
+    simple_m2: Path, simple_hypotheses: Path, capsys
+):
+    argv = [
+        "errant",
+        str(simple_hypotheses),
+        str(simple_m2),
+        "--batch-size",
+        "8",
+        "--reextract-gold",
+    ]
+    assert main(argv) == 0
+    assert "ERRANT scoring" in capsys.readouterr().out
+
+
 def test_cli_json_output(simple_m2: Path, simple_hypotheses: Path, capsys):
     assert main(["m2", str(simple_hypotheses), str(simple_m2), "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)

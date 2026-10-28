@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from .api import count_edits
+from .errant import BATCH_SIZE
 from .result import result_from_counts
 
 
@@ -59,6 +60,20 @@ def _parser() -> argparse.ArgumentParser:
 
     errant_parser = subparsers.add_parser("errant", help="ERRANT evaluation.")
     add_common(errant_parser)
+    errant_parser.add_argument(
+        "--reextract-gold",
+        action="store_true",
+        help=(
+            "Re-extract gold reference edits with the local spaCy/ERRANT "
+            "pipeline, harmonizing parser boundaries with the hypothesis."
+        ),
+    )
+    errant_parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=BATCH_SIZE,
+        help=f"Documents per spaCy batch (default: {BATCH_SIZE}).",
+    )
 
     return parser
 
@@ -101,6 +116,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.metric == "m2":
         options["max_unchanged_words"] = args.max_unchanged_words
         options["ignore_whitespace_casing"] = args.ignore_whitespace_casing
+    else:
+        options["batch_size"] = args.batch_size
+        options["reextract_gold"] = args.reextract_gold
 
     try:
         counts = count_edits(

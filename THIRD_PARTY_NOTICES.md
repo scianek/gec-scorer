@@ -36,7 +36,9 @@ docstring.
     `errant/commands/compare_m2.py`, extended to handle alternative
     corrections.
 - Used through the dependency:
-  - `gec_scorer/errant.py`: `Annotator.parse`, `align` and `merge`.
+  - `gec_scorer/errant.py`: `Annotator.parse`, `align` and `merge`, plus
+    `get_cor_and_edits` from `errant/commands/m2_to_m2.py` for gold target
+    reconstruction.
   - Batched parsing is a local adapter around `nlp.pipe`.
 - Modified in 2026: the comparator was rewritten as Python functions rather
   than a CLI loop.

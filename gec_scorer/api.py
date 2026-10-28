@@ -7,6 +7,7 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
+from .errant import BATCH_SIZE, reextract_gold_edits
 from .errant_compare import evaluate as errant_evaluate
 from .io import GoldEdits, load_hypotheses, load_m2, parse_m2
 from .m2 import evaluate as m2_evaluate
@@ -122,9 +123,16 @@ def count_edits(
     m2: str | Path | Sequence[str],
     *,
     metric: str = "m2",
+    reextract_gold: bool = False,
     **kwargs,
 ) -> Counts:
-    """Return the TP/FP/FN counts behind a score."""
+    """Return the TP/FP/FN counts behind a score.
+
+    With `metric="errant"` and `reextract_gold=True` the reference edits
+    are extracted from the gold target sentences with the local pipeline
+    instead of being taken from the M2 annotation. It has no effect on the M2
+    scorer, which reads the annotation as given.
+    """
     if metric not in METRICS:
         raise ValueError(f"Unknown metric {metric!r}. Choose from {', '.join(METRICS)}")
 
@@ -138,11 +146,18 @@ def count_edits(
             **_metric_kwargs("m2", kwargs),
         )
     if metric == "errant":
+        options = _metric_kwargs("errant", kwargs)
+        if reextract_gold:
+            gold_edits = reextract_gold_edits(
+                sources,
+                gold_edits,
+                batch_size=options.get("batch_size", BATCH_SIZE),
+            )
         return errant_evaluate(
             hyp_sentences,
             sources,
             gold_edits,
-            **_metric_kwargs("errant", kwargs),
+            **options,
         )
 
 
@@ -186,14 +201,24 @@ def score_errant(
     m2: str | Path | Sequence[str],
     *,
     beta: float = 0.5,
-    batch_size: int = 256,
+    batch_size: int = BATCH_SIZE,
+    reextract_gold: bool = False,
 ) -> ScoreResult:
     """Score hypotheses with ERRANT's span-based edit comparison.
 
     `batch_size` controls how many spaCy documents are processed per batch.
+    `reextract_gold` re-extracts the reference edits from the gold target
+    sentences with the local pipeline, matching `errant_m2 -auto`, instead
+    of using the M2 annotation as given. It is off by default because the
+    shared-task benchmarks are scored against the annotation as given.
     """
     counts = count_edits(
-        hypotheses, m2, metric="errant", beta=beta, batch_size=batch_size
+        hypotheses,
+        m2,
+        metric="errant",
+        beta=beta,
+        batch_size=batch_size,
+        reextract_gold=reextract_gold,
     )
     return result_from_counts(counts, beta)
 
@@ -203,16 +228,23 @@ def score(
     m2: str | Path | Sequence[str],
     *,
     metric: str,
+    reextract_gold: bool = False,
     **kwargs,
 ) -> ScoreResult:
     """Score with the selected metric.
 
     `metric` is a required keyword-only argument set to `"m2"` or `"errant"`. Extra
     keyword arguments are forwarded only when the metric's scorer accepts them, so
-    metric-specific options can be passed to either metric.
+    metric-specific options can be passed to either metric. `reextract_gold` applies to
+    ERRANT and is ignored by the M2 scorer.
     """
     if metric == "m2":
         return score_m2(hypotheses, m2, **_metric_kwargs("m2", kwargs))
     if metric == "errant":
-        return score_errant(hypotheses, m2, **_metric_kwargs("errant", kwargs))
+        return score_errant(
+            hypotheses,
+            m2,
+            reextract_gold=reextract_gold,
+            **_metric_kwargs("errant", kwargs),
+        )
     raise ValueError(f"Unknown metric {metric!r}. Choose from {', '.join(METRICS)}")
