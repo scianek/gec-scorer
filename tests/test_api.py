@@ -219,6 +219,11 @@ def test_count_edits_rejects_unknown_metric_before_loading(tmp_path: Path):
         count_edits([], tmp_path / "missing.m2", metric="bleu")
 
 
+def test_reextract_gold_is_ignored_by_m2(simple_m2: Path, simple_hypotheses: Path):
+    result = score(simple_hypotheses, simple_m2, metric="m2", reextract_gold=True)
+    assert result.f_beta == 1.0
+
+
 def test_score_result_aliases_follow_the_stored_beta():
     result = ScoreResult(precision=0.5, recall=0.4, f_beta=0.44, beta=2.0)
     assert result["f_2.0"] == 0.44

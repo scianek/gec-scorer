@@ -1,11 +1,16 @@
+from pathlib import Path
+
 import pytest
 
-from gec_scorer import score_errant
+from gec_scorer import count_edits, reextract_gold_edits, score, score_errant
+from gec_scorer.cli import main
 from gec_scorer.errant import (
     extract_edits,
     extract_edits_batch,
+    reconstruct_target,
 )
 from gec_scorer.errant_compare import compare_edits, compute_f_score, process_edits
+from gec_scorer.io import parse_m2
 
 
 def test_rule_merger_splits_adjacent_substitutions():
@@ -90,6 +95,153 @@ def test_batched_parsing_matches_sequential_extraction():
     sequential = [extract_edits(source, hypothesis) for source, hypothesis in pairs]
     assert extract_edits_batch(pairs, batch_size=2) == sequential
     assert extract_edits_batch(pairs, batch_size=3) == sequential
+
+
+def test_target_reconstruction_applies_all_edits():
+    source = "He go to school ."
+    edits = [
+        (0, 0, "", ["Then"], "M:ADV"),
+        (1, 2, "go", ["goes"], "R:VERB"),
+        (3, 4, "school", [""], "U:NOUN"),
+    ]
+    assert reconstruct_target(source, edits) == "Then He goes to ."
+
+
+def test_target_reconstruction_handles_multi_token_edits():
+    source = "The cat sat ."
+    edits = [
+        (2, 2, "", ["quietly on the mat"], "M:ADV"),
+        (3, 4, ".", ["!"], "R:PUNCT"),
+    ]
+    assert reconstruct_target(source, edits) == "The cat quietly on the mat sat !"
+
+
+def test_target_reconstruction_preserves_same_offset_insertion_order():
+    source = "a b ."
+    edits = [
+        (1, 1, "", ["X"], "M:ADV"),
+        (1, 1, "", ["Y"], "M:ADV"),
+    ]
+    assert reconstruct_target(source, edits) == "a X Y b ."
+
+
+def test_target_reconstruction_ignores_detection_only_edits():
+    source = "He go to school ."
+    assert reconstruct_target(source, [(1, 2, "go", ["goes"], "UNK")]) == source
+    assert reconstruct_target(source, [(1, 2, "go", ["went"], "Um")]) == source
+
+
+def test_target_reconstruction_keeps_noop_and_empty_annotations():
+    source = "He goes to school ."
+    assert reconstruct_target(source, [(-1, -1, "", [""], "noop")]) == source
+    assert reconstruct_target(source, []) == source
+
+
+def test_reextract_gold_edits_harmonises_reference_spans():
+    m2 = """\
+S He go to school .
+A 1 3|||R:VERB|||goes to|||REQUIRED|||-NONE-|||0
+"""
+    sources, gold_edits = parse_m2(m2)
+    updated = reextract_gold_edits(sources, gold_edits)
+
+    assert updated == [{0: [(1, 2, "go", ["goes"], "NA")]}]
+    assert list(process_edits(updated[0][0])) == [(1, 2, "goes")]
+
+    assert score_errant("He goes to school .", m2).f_beta < 1.0
+    assert score_errant("He goes to school .", m2, reextract_gold=True).f_beta == 1.0
+
+
+def test_reextract_gold_preserves_detection_only_edits():
+    m2 = """\
+S He go to school .
+A 1 2|||UNK|||goes|||REQUIRED|||-NONE-|||0
+
+S He has a apple .
+A 3 4|||Um|||an|||REQUIRED|||-NONE-|||0
+"""
+    sources, edit_sets = parse_m2(m2)
+    updated = reextract_gold_edits(sources, edit_sets)
+
+    assert updated == [
+        {0: [(1, 2, "go", ["goes"], "UNK")]},
+        {0: [(3, 4, "apple", ["an"], "UNK")]},
+    ]
+    counts = count_edits(
+        ["He go to school .", "He has a apple ."],
+        m2,
+        metric="errant",
+        reextract_gold=True,
+    )
+    assert (counts.tp, counts.fp, counts.fn) == (0, 0, 0)
+
+
+def test_reextract_gold_edits_keeps_annotators_and_batches():
+    m2 = """\
+S He go to school .
+A 1 2|||R:VERB|||goes|||REQUIRED|||-NONE-|||0
+A -1 -1|||noop|||-NONE-|||REQUIRED|||-NONE-|||1
+
+S She have a cat .
+A 1 2|||R:VERB|||has|||REQUIRED|||-NONE-|||0
+"""
+    sources, gold_edits = parse_m2(m2)
+    updated = reextract_gold_edits(sources, gold_edits, batch_size=1)
+
+    assert len(updated) == 2
+    assert set(updated[0]) == {0, 1}
+    assert updated[0][0] == [(1, 2, "go", ["goes"], "NA")]
+    assert updated[0][1] == []
+    assert updated[1] == {0: [(1, 2, "have", ["has"], "NA")]}
+
+
+def test_reextract_gold_edits_pairs_multiple_annotators_with_their_sources():
+    m2 = """\
+S He go to school .
+A 1 2|||R:VERB|||goes|||REQUIRED|||-NONE-|||0
+A 1 2|||R:VERB|||went|||REQUIRED|||-NONE-|||1
+
+S She have a cat .
+A 1 2|||R:VERB|||has|||REQUIRED|||-NONE-|||0
+A 1 2|||R:VERB|||had|||REQUIRED|||-NONE-|||1
+"""
+    sources, gold_edits = parse_m2(m2)
+    updated = reextract_gold_edits(sources, gold_edits, batch_size=2)
+
+    assert updated == [
+        {0: [(1, 2, "go", ["goes"], "NA")], 1: [(1, 2, "go", ["went"], "NA")]},
+        {
+            0: [(1, 2, "have", ["has"], "NA")],
+            1: [(1, 2, "have", ["had"], "NA")],
+        },
+    ]
+
+
+def test_reextract_gold_edits_rejects_mismatched_inputs():
+    with pytest.raises(ValueError, match="Source and gold counts differ"):
+        reextract_gold_edits(["He goes ."], [])
+
+
+def test_score_and_count_edits_forward_reextract_gold():
+    m2 = """\
+S He go to school .
+A 1 3|||R:VERB|||goes to|||REQUIRED|||-NONE-|||0
+"""
+    result = score("He goes to school .\n", m2, metric="errant", reextract_gold=True)
+    assert result.f_beta == 1.0
+
+    counts = count_edits(
+        "He goes to school .\n", m2, metric="errant", reextract_gold=True
+    )
+    assert (counts.tp, counts.fp, counts.fn) == (1, 0, 0)
+
+
+def test_cli_reextract_gold_flag(simple_m2: Path, simple_hypotheses: Path, capsys):
+    argv = ["errant", str(simple_hypotheses), str(simple_m2), "--reextract-gold"]
+    assert main(argv) == 0
+    output = capsys.readouterr().out
+    assert "ERRANT scoring" in output
+    assert "1.0000" in output
 
 
 def test_score_errant_batch_size_is_configurable():

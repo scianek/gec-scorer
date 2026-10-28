@@ -39,6 +39,8 @@ print a table with TP, FP, FN, precision, recall and F-beta.
 | `--json` | both | Print counts and metrics as JSON instead of a table. |
 | `-m`, `--max-unchanged-words` | m2 | Unchanged tokens bridged when merging edits (default `2`). |
 | `--ignore-whitespace-casing` | m2 | Ignore edits that only change whitespace or casing. |
+| `--reextract-gold` | errant | Rebuild the reference edits from the gold target sentences with the local pipeline, as `errant_m2 -auto` does. |
+| `--batch-size` | errant | Documents per spaCy batch (default `256`). |
 
 ## Python API
 
@@ -67,7 +69,7 @@ A 1 2|||R:VERB|||goes|||REQUIRED|||-NONE-|||0
 """
 
 result = score_m2(["He goes to school ."], m2)
-result = score_errant(["He goes to school ."], m2)
+result = score_errant(["He goes to school ."], m2, reextract_gold=True)
 ```
 
 `ScoreResult` exposes the metrics as attributes, as mapping keys and as a
@@ -90,9 +92,14 @@ counts = count_edits("hypotheses.txt", "gold.m2")
 print(counts.tp, counts.fp, counts.fn)
 ```
 
-The Python functions take the command line options as keyword arguments, and
-`score_errant` also accepts `batch_size`. Everything after the hypotheses and
-gold is keyword-only.
+The Python functions take the options from the command line table as keyword
+arguments, and everything after the hypotheses and gold is keyword-only.
+
+By default ERRANT compares against the M2 annotation as written.
+`reextract_gold=True` rebuilds each annotator's target, extracts reference
+edits with the same pipeline used for the hypotheses and compares those
+instead. `reextract_gold_edits(sources, gold_edits)` does the same for
+in-memory gold.
 
 ## Accuracy
 
@@ -104,7 +111,8 @@ the best cumulative F-beta is used.
 
 ERRANT extraction reproduces the reference hypothesis M2 on both corpora, and
 the comparison stage mirrors `errant_compare`, including `UNK` handling and
-annotator selection.
+annotator selection. ERRANT's word list and POS map are decoded as UTF-8
+explicitly, so scoring does not depend on a UTF-8 process locale.
 
 ## Tests
 

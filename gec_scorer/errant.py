@@ -1,7 +1,8 @@
-"""ERRANT parsing, alignment and edit extraction.
+"""ERRANT parsing, alignment and re-extraction.
 
 ERRANT's `Annotator` supplies the spaCy pipeline, alignment and rule merger.
-This module adds batched parsing and the tuple format used by the scorer.
+This module adds batched parsing, the tuple format used by the scorer and gold
+target reconstruction.
 
 ERRANT is MIT licensed, Copyright (c) 2023 Christopher Bryant and Mariano
 Felice. See THIRD_PARTY_NOTICES.md.
@@ -14,9 +15,15 @@ from collections.abc import Iterable, Sequence
 import errant
 from errant.alignment import Alignment
 from errant.annotator import Annotator
+from errant.commands.m2_to_m2 import get_cor_and_edits
 from spacy.tokens import Doc
 
+from .io import GoldEdit, GoldEdits
+
 BATCH_SIZE = 256
+
+# errant_m2 -auto keeps the source text for these and emits detection edits.
+_DETECTION_CATEGORIES = {"Um", "UNK"}
 
 _annotator_cache: Annotator | None = None
 
@@ -72,3 +79,78 @@ def extract_edits_batch(
         _extract(annotator.align(source_doc, hypothesis_doc))
         for source_doc, hypothesis_doc in zip(source_docs, hypothesis_docs)
     ]
+
+
+def reconstruct_target(source: str, edits: Sequence[GoldEdit]) -> str:
+    """Return the target sentence that a sentence's gold edits describe.
+
+    Edits are applied with ERRANT's `get_cor_and_edits`, so detection-only
+    `UNK` and `Um` edits leave the source tokens in place. A `noop`
+    annotation also leaves the source untouched.
+    """
+    applicable = [
+        [start, end, category, corrections[0] if corrections else ""]
+        for start, end, _, corrections, category in edits
+        if category != "noop" and start != -1
+    ]
+    target, _ = get_cor_and_edits(source, applicable)
+    return target
+
+
+def _detection_edits(source: str, edits: Sequence[GoldEdit]) -> list[GoldEdit]:
+    """Return the detection-only edits that re-extraction must preserve."""
+    tokens = source.split()
+    detection: list[GoldEdit] = []
+    for start, end, _, corrections, category in edits:
+        if category in _DETECTION_CATEGORIES and start != -1:
+            # errant_m2 -auto reclassifies Um as UNK.
+            detection.append(
+                (start, end, " ".join(tokens[start:end]), corrections, "UNK")
+            )
+    return detection
+
+
+def reextract_gold_edits(
+    sources: Sequence[str],
+    gold_edits: Sequence[GoldEdits],
+    batch_size: int = BATCH_SIZE,
+) -> list[GoldEdits]:
+    """Rebuild every annotator's gold edits with ERRANT's pipeline."""
+    if len(sources) != len(gold_edits):
+        raise ValueError(
+            f"Source and gold counts differ: {len(sources)}, {len(gold_edits)}"
+        )
+
+    source_docs = list(_parse_batch(sources, batch_size))
+
+    origins: list[tuple[int, int]] = []
+    target_texts: list[str] = []
+    detections: list[list[GoldEdit]] = []
+    for index, (source, edit_sets) in enumerate(zip(sources, gold_edits)):
+        for annotator, edits in edit_sets.items():
+            target_texts.append(reconstruct_target(source, edits))
+            origins.append((index, annotator))
+            detections.append(_detection_edits(source, edits))
+
+    annotator = _annotator()
+    target_docs = _parse_batch(target_texts, batch_size)
+
+    updated: list[GoldEdits] = [{} for _ in sources]
+    for (index, annotator_id), target_doc, detection in zip(
+        origins, target_docs, detections
+    ):
+        edits = _extract(annotator.align(source_docs[index], target_doc))
+        extracted: list[GoldEdit] = [
+            # Extracted edits have no error category.
+            (start, end, original, corrections, "NA")
+            for start, end, original, corrections in edits
+        ]
+        combined = detection + extracted
+        combined.sort(key=lambda edit: (edit[0], edit[1]))
+        updated[index][annotator_id] = combined
+
+    for edit_sets in updated:
+        if not edit_sets:
+            edit_sets[0] = []
+
+    return updated
