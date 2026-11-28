@@ -10,7 +10,10 @@ Felice. See THIRD_PARTY_NOTICES.md.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+import builtins
+import contextlib
+from collections.abc import Generator, Iterable, Sequence
+from importlib import import_module
 
 import errant
 from errant.alignment import Alignment
@@ -28,10 +31,39 @@ _DETECTION_CATEGORIES = {"Um", "UNK"}
 _annotator_cache: Annotator | None = None
 
 
+@contextlib.contextmanager
+def _utf8_open_default() -> Generator[None, None, None]:
+    """Open text files as UTF-8 for the duration of the block."""
+    opener = builtins.open
+
+    def open_utf8(file, mode="r", *args, encoding=None, **kwargs):
+        if encoding is None and "b" not in mode and len(args) < 2:
+            encoding = "utf-8"
+        return opener(file, mode, *args, encoding=encoding, **kwargs)
+
+    builtins.open = open_utf8
+    try:
+        yield
+    finally:
+        builtins.open = opener
+
+
+def _load_errant_classifier() -> None:
+    """Import ERRANT's classifier while its resources are decoded as UTF-8.
+
+    ERRANT 3.0.2 reads its word list and POS map with a bare `open()`, so
+    an ASCII process locale aborts the import. Those files are read once,
+    when the classifier module is first imported.
+    """
+    with _utf8_open_default():
+        import_module("errant.en.classifier")
+
+
 def _annotator() -> Annotator:
     """Load and cache ERRANT's English annotator."""
     global _annotator_cache
     if _annotator_cache is None:
+        _load_errant_classifier()
         _annotator_cache = errant.load("en")
     return _annotator_cache
 

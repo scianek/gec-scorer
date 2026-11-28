@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -288,3 +291,47 @@ def test_rule_merger_treats_contraction_as_one_substitution():
 def test_noop_edits_compare_as_empty():
     counts = compare_edits(process_edits([]), process_edits([]))
     assert (counts.tp, counts.fp, counts.fn) == (0, 0, 0)
+
+
+def _run_with_c_locale(code: str) -> subprocess.CompletedProcess[str]:
+    env = {
+        **os.environ,
+        "LC_ALL": "C",
+        "LANG": "C",
+        "PYTHONUTF8": "0",
+        "PYTHONCOERCECLOCALE": "0",
+        "PYTHONIOENCODING": "utf-8",
+    }
+    return subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+M2_ONE_EDIT = "S He go to school .\nA 1 2|||R:VERB|||goes|||REQUIRED|||-NONE-|||0\n"
+
+
+def test_errant_loads_under_a_c_locale():
+    completed = _run_with_c_locale(
+        "from gec_scorer import score_errant\n"
+        f"m2 = {M2_ONE_EDIT!r}\n"
+        "assert score_errant(['He goes to school .'], m2).f_beta == 1.0\n"
+    )
+    assert completed.returncode == 0, completed.stderr
+
+
+def test_errant_loads_without_a_utf8_locale_to_switch_to():
+    completed = _run_with_c_locale(
+        "import locale\n"
+        "def no_utf8(*args, **kwargs):\n"
+        "    raise locale.Error('no UTF-8 locale installed')\n"
+        "locale.setlocale = no_utf8\n"
+        "from gec_scorer import score_errant\n"
+        f"m2 = {M2_ONE_EDIT!r}\n"
+        "assert score_errant(['He goes to school .'], m2).f_beta == 1.0\n"
+    )
+    assert completed.returncode == 0, completed.stderr
